@@ -1,0 +1,10 @@
+// Models are added per phase (see docs/PLAN.md). All DateTime values are stored in UTC.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
