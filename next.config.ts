@@ -4,6 +4,7 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: { authInterrupts: true }, // enables forbidden()
   turbopack: {
     rules: {
       "*.css": {

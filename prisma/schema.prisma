@@ -8,3 +8,139 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum PlanType {
+  TIME
+  VISITS
+}
+
+enum MemberStatus {
+  ACTIVE
+  INACTIVE
+  BANNED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  FROZEN
+  EXPIRED
+  CANCELLED
+}
+
+model Plan {
+  id           String       @id @default(cuid())
+  name         String
+  type         PlanType
+  durationDays Int
+  visitLimit   Int?
+  priceCents   Int // PHP centavos, display only
+  archived     Boolean      @default(false)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+  memberships  Membership[]
+}
+
+model Member {
+  id          String       @id @default(cuid())
+  memberCode  String       @unique
+  firstName   String
+  lastName    String
+  email       String?      @unique
+  phone       String?
+  photoPath   String? // object path in the private Supabase Storage bucket
+  status      MemberStatus @default(ACTIVE)
+  notes       String?
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  memberships Membership[]
+
+  @@index([lastName, firstName])
+}
+
+// Dates are midnights in GYM_TIMEZONE; endDate is exclusive. Rules live in src/lib/memberships.ts.
+model Membership {
+  id          String           @id @default(cuid())
+  memberId    String
+  planId      String
+  startDate   DateTime         @db.Timestamptz(3)
+  endDate     DateTime         @db.Timestamptz(3)
+  visitLimit  Int? // copied from the plan, so later plan edits don't change it
+  visitsUsed  Int              @default(0)
+  status      MembershipStatus @default(ACTIVE)
+  frozenUntil DateTime?        @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @db.Timestamptz(3)
+  member      Member           @relation(fields: [memberId], references: [id])
+  plan        Plan             @relation(fields: [planId], references: [id])
+
+  @@index([memberId, status])
+  @@index([endDate])
+}
+
+model User {
+  id            String    @id
+  name          String
+  email         String
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  role          String?
+  banned        Boolean?  @default(false)
+  banReason     String?
+  banExpires    DateTime?
+  sessions      Session[]
+  accounts      Account[]
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id             String   @id
+  expiresAt      DateTime
+  token          String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  ipAddress      String?
+  userAgent      String?
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  impersonatedBy String?
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}

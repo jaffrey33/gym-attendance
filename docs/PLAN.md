@@ -11,7 +11,8 @@
 | Auth              | Better Auth: email and password, sessions stored in the database, Prisma adapter, a `role` field on User.                                |
 | Timezone          | All timestamps are stored in UTC. `GYM_TIMEZONE` (e.g. `Asia/Manila`) sets the day boundaries for "today", daily reports and peak hours. |
 | Check-in cooldown | `CHECKIN_COOLDOWN_MINUTES`, default 60.                                                                                                  |
-| Photos            | Vercel Blob, which fits the Vercel deploy. **Open:** confirm this, or store photos as an image URL only.                                 |
+| Photos            | Supabase Storage, private bucket `member-photos`, one object per member (`members/<id>`), shown through 10-minute signed URLs.           |
+| Currency          | PHP. Prices stored as integer centavos, display only.                                                                                    |
 
 **Out of MVP:** payments, multiple branches, member portal, offline kiosk, email/SMS notifications, class booking, check-out at the kiosk (`checkOutAt` exists, but only staff set it).
 
@@ -35,7 +36,7 @@ The kiosk is a browser on a front-desk device, signed in as a STAFF (or ADMIN) u
 ### Admin
 
 1. **Manage staff accounts.** As an admin I can create, deactivate and change the role of staff users.
-   - Only ADMIN can reach `/admin/users` and `/api/users*`. Other roles get 403 from the API and are redirected away from the page.
+   - Only ADMIN can reach `/admin/users` and the user-management endpoints (`/api/auth/admin/*`). Other roles get 403 from both.
    - A deactivated user cannot log in, and their existing sessions are revoked.
    - The last remaining active ADMIN cannot be demoted or deactivated.
 2. **Manage plans.** As an admin I can create and edit plans (monthly, quarterly, annual, day pass, visit pack).
@@ -53,11 +54,13 @@ The kiosk is a browser on a front-desk device, signed in as a STAFF (or ADMIN) u
    - The member's QR code (which encodes `memberCode`) can be viewed and printed from the profile.
 5. **Search members.** I can search by name, email, phone or code, filter by status, and page through results.
 6. **Assign a membership.** I can assign an active plan to a member with a start date (default today).
-   - `endDate` = `startDate` + `plan.durationDays`. `visitsUsed` = 0.
-   - A member can have only one ACTIVE or FROZEN membership at a time. Assigning while one is active is rejected; renew instead.
-7. **Renew a membership.** Renewing creates a new membership that starts the day after the current `endDate`, or today if the current one has already expired.
-8. **Freeze a membership.** I can freeze an active membership until a date.
-   - Status becomes FROZEN, `frozenUntil` is set, and `endDate` is extended by the length of the freeze.
+   - Days are calendar days in `GYM_TIMEZONE`. `startDate` is midnight (gym time) of the start day; `endDate` = midnight `plan.durationDays` later and is exclusive. `visitsUsed` = 0, and the plan's `visitLimit` is copied onto the membership so later plan edits don't change it.
+   - Rejected (409) if the member is BANNED or has a membership that hasn't ended; renew instead.
+   - Expiry isn't stored by a job: a membership is expired once `endDate` has passed (`membershipState` in `src/lib/memberships.ts`).
+7. **Renew a membership.** Renewing the latest membership creates a new one that starts when it ends (`endDate`), or today if it has already ended. The plan can change (defaults to the same one).
+   - A member has at most one current membership plus one queued renewal.
+8. **Freeze a membership.** I can freeze a running membership from today until a day (at most 365 days).
+   - Status becomes FROZEN, `frozenUntil` is set, and `endDate` is extended by the length of the freeze. A queued renewal moves by the same number of days.
    - During the freeze, check-in is denied with `FROZEN`. On or after `frozenUntil` the member can check in again, and status returns to ACTIVE at that first check-in or when staff unfreeze.
    - Staff can unfreeze early. The extension is then shortened by the days not used.
 9. **Manual check-in.** If the QR code fails, I can search a member at the kiosk and check them in. Method `MANUAL`, the same rules apply.
@@ -105,7 +108,6 @@ The kiosk is a browser on a front-desk device, signed in as a STAFF (or ADMIN) u
 ## Data model (Prisma)
 
 ```prisma
-enum Role { ADMIN STAFF TRAINER }
 enum MemberStatus { ACTIVE INACTIVE BANNED }
 enum PlanType { TIME VISITS }
 enum MembershipStatus { ACTIVE FROZEN EXPIRED CANCELLED }
@@ -113,18 +115,17 @@ enum CheckInMethod { QR MANUAL }
 enum CheckInResult { GRANTED DENIED }
 enum DenyReason { NOT_FOUND BANNED NO_MEMBERSHIP NOT_STARTED EXPIRED FROZEN NO_VISITS_LEFT ALREADY_CHECKED_IN }
 
-// User / Session / Account / Verification come from Better Auth's Prisma schema;
-// we add these fields to User:
+// User / Session / Account / Verification are Better Auth's schema (core + admin plugin), see prisma/schema.prisma.
+// Relevant User fields:
 model User {
-  id        String   @id
-  email     String   @unique
+  id        String    @id
+  email     String    @unique
   name      String
-  role      Role     @default(STAFF)
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  recorded  Attendance[]
-  // + Better Auth relations
+  role      String?   // "ADMIN" | "STAFF" | "TRAINER", checked in src/lib/roles.ts (Better Auth needs a text column)
+  banned    Boolean?  // "deactivated"; banning also revokes sessions
+  banReason String?
+  banExpires DateTime?
+  recorded  Attendance[] // added in Phase 5
 }
 
 model Member {
@@ -134,7 +135,7 @@ model Member {
   lastName    String
   email       String?      @unique
   phone       String?
-  photoUrl    String?
+  photoPath   String?      // object path in Supabase Storage, not a public URL
   status      MemberStatus @default(ACTIVE)
   notes       String?
   createdAt   DateTime     @default(now())
@@ -162,6 +163,7 @@ model Membership {
   planId      String
   startDate   DateTime
   endDate     DateTime
+  visitLimit  Int?             // copied from the plan at assign/renew
   visitsUsed  Int              @default(0)
   status      MembershipStatus @default(ACTIVE)
   frozenUntil DateTime?
@@ -194,7 +196,7 @@ Notes:
 - `memberId` is nullable, which differs from the brief, so that `NOT_FOUND` attempts can be logged.
 - The `checkInAt` index serves the dashboard and reports.
 - Membership `status` is stored, but the check-in function also checks the dates, so a membership whose status was never flipped to EXPIRED cannot grant access.
-- Postgres `timestamptz` holds every DateTime in UTC.
+- Prisma writes every DateTime in UTC. Our own models (Phase 3+) use `@db.Timestamptz(3)` so report SQL can convert to `GYM_TIMEZONE` without guessing. Better Auth's tables keep Prisma's default `timestamp(3)`.
 
 ## Screens
 
@@ -216,39 +218,35 @@ Notes:
 
 All input is validated with zod and every route checks the role on the server. Errors use the shape `{ error, fieldErrors? }`, with status 400 for invalid input, 401 when not signed in, 403 for the wrong role and 404 when not found.
 
-| Method | Route                                                | Roles                     | Purpose                                        |
-| ------ | ---------------------------------------------------- | ------------------------- | ---------------------------------------------- |
-| *      | `/api/auth/[...all]`                                 | public                    | Better Auth handler                            |
-| GET    | `/api/users`                                         | ADMIN                     | List staff                                     |
-| POST   | `/api/users`                                         | ADMIN                     | Create staff                                   |
-| PATCH  | `/api/users/[id]`                                    | ADMIN                     | Role / active                                  |
-| GET    | `/api/members?q&status&page`                         | all                       | Search and list                                |
-| POST   | `/api/members`                                       | ADMIN, STAFF              | Create                                         |
-| GET    | `/api/members/[id]`                                  | all                       | Detail with current membership                 |
-| PATCH  | `/api/members/[id]`                                  | ADMIN, STAFF (ban: ADMIN) | Update                                         |
-| POST   | `/api/members/[id]/photo`                            | ADMIN, STAFF              | Upload photo                                   |
-| GET    | `/api/plans`                                         | all                       | List                                           |
-| POST   | `/api/plans`                                         | ADMIN                     | Create                                         |
-| PATCH  | `/api/plans/[id]`                                    | ADMIN                     | Update / archive                               |
-| POST   | `/api/members/[id]/memberships`                      | ADMIN, STAFF              | Assign                                         |
-| POST   | `/api/memberships/[id]/renew`                        | ADMIN, STAFF              | Renew                                          |
-| POST   | `/api/memberships/[id]/freeze`                       | ADMIN, STAFF              | Freeze `{ until }`                             |
-| POST   | `/api/memberships/[id]/unfreeze`                     | ADMIN, STAFF              | Unfreeze                                       |
-| POST   | `/api/checkins`                                      | all                       | `{ code }` or `{ memberId }` + method → result |
-| GET    | `/api/attendance?from&to&result&memberId`            | all                       | Log                                            |
-| PATCH  | `/api/attendance/[id]`                               | ADMIN, STAFF              | Set `checkOutAt`                               |
-| GET    | `/api/dashboard`                                     | all                       | Dashboard numbers                              |
-| GET    | `/api/reports/attendance?from&to&groupBy=day\|month` | ADMIN, STAFF              | Report data                                    |
-| GET    | `/api/reports/peak-hours?from&to`                    | ADMIN, STAFF              | Per-hour counts                                |
-| GET    | `/api/reports/attendance.csv?from&to`                | ADMIN, STAFF              | CSV export                                     |
+| Method | Route                                                          | Roles                     | Purpose                                                                                         |
+| ------ | -------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------- |
+| *      | `/api/auth/[...all]`                                           | public                    | Better Auth handler                                                                             |
+| POST   | `/api/auth/admin/{create-user,set-role,ban-user,unban-user,…}` | ADMIN                     | Staff user management (Better Auth admin plugin; role + last-admin guard in `src/lib/roles.ts`) |
+| GET    | `/api/members?q&status&page`                                   | all                       | Search and list                                                                                 |
+| POST   | `/api/members`                                                 | ADMIN, STAFF              | Create                                                                                          |
+| PATCH  | `/api/members/[id]`                                            | ADMIN, STAFF (ban: ADMIN) | Update                                                                                          |
+| POST   | `/api/members/[id]/photo`                                      | ADMIN, STAFF              | Upload photo                                                                                    |
+| POST   | `/api/plans`                                                   | ADMIN                     | Create                                                                                          |
+| PATCH  | `/api/plans/[id]`                                              | ADMIN                     | Update / archive                                                                                |
+| POST   | `/api/members/[id]/memberships`                                | ADMIN, STAFF              | Assign                                                                                          |
+| POST   | `/api/memberships/[id]/renew`                                  | ADMIN, STAFF              | Renew                                                                                           |
+| POST   | `/api/memberships/[id]/freeze`                                 | ADMIN, STAFF              | Freeze `{ until }`                                                                              |
+| POST   | `/api/memberships/[id]/unfreeze`                               | ADMIN, STAFF              | Unfreeze                                                                                        |
+| POST   | `/api/checkins`                                                | all                       | `{ code }` or `{ memberId }` + method → result                                                  |
+| GET    | `/api/attendance?from&to&result&memberId`                      | all                       | Log                                                                                             |
+| PATCH  | `/api/attendance/[id]`                                         | ADMIN, STAFF              | Set `checkOutAt`                                                                                |
+| GET    | `/api/dashboard`                                               | all                       | Dashboard numbers                                                                               |
+| GET    | `/api/reports/attendance?from&to&groupBy=day\|month`           | ADMIN, STAFF              | Report data                                                                                     |
+| GET    | `/api/reports/peak-hours?from&to`                              | ADMIN, STAFF              | Per-hour counts                                                                                 |
+| GET    | `/api/reports/attendance.csv?from&to`                          | ADMIN, STAFF              | CSV export                                                                                      |
 
 ## Phases
 
 0. Plan (this document)
 1. Setup: Next.js, Tailwind, shadcn/ui, Prisma, local Postgres via docker-compose, Vitest, Playwright, CI, `.env.example`, README
 2. Auth and roles: Better Auth, seed admin, route guards, user admin
-3. Plans and members: CRUD, photo upload, QR code
-4. Memberships: assign, renew, freeze/unfreeze
+3. Plans and members: CRUD, photo upload, QR code. Pages read the database directly, so there are no `GET /api/members/[id]` or `GET /api/plans` routes; add them when the kiosk needs them.
+4. Memberships: assign, renew, freeze/unfreeze. Every write locks the member row (`SELECT … FOR UPDATE`) so two desks can't both pass a rule check. No cancel action yet.
 5. Check-in: `evaluateCheckIn` with tests, `/api/checkins`, kiosk UI (camera QR scanner plus manual search)
 6. Dashboard and reports: including CSV export
 7. E2E hardening and deploy: Playwright flows, Neon, Vercel
