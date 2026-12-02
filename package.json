@@ -15,7 +15,8 @@
     "format:check": "prettier --check .",
     "postinstall": "prisma generate && node -e \"require('fs').cpSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','public/zxing_reader.wasm')\"",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "test:smoke": "playwright test --config playwright.smoke.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

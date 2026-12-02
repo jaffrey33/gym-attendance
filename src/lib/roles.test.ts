@@ -77,4 +77,20 @@ describe("userChangeError", () => {
       userChangeError("/admin/update-user", { data: { name: "X" } }, admin, 1),
     ).toBeNull();
   });
+
+  it("won't remove a user who recorded check-ins, but still lets you deactivate them", () => {
+    const busy = { role: "STAFF", banned: false, recordedCheckIns: 3 };
+    expect(userChangeError("/admin/remove-user", {}, busy, 1)).toBe(
+      "This user has recorded check-ins. Deactivate them instead.",
+    );
+    expect(userChangeError("/admin/ban-user", {}, busy, 1)).toBeNull();
+    expect(
+      userChangeError(
+        "/admin/remove-user",
+        {},
+        { ...busy, recordedCheckIns: 0 },
+        1,
+      ),
+    ).toBeNull();
+  });
 });

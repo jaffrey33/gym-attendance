@@ -9,12 +9,17 @@ type Body = {
   role?: unknown;
   data?: Record<string, unknown>;
 };
-type Target = { role: string | null; banned: boolean | null } | null;
+type Target = {
+  role: string | null;
+  banned: boolean | null;
+  recordedCheckIns?: number;
+} | null;
 
 /**
  * Rules for Better Auth admin endpoints that change users. Returns an error message, or null if allowed.
  * - a role must be exactly one of ROLES (the admin plugin would also accept "ADMIN,STAFF")
  * - the last active ADMIN can't be demoted, banned or removed
+ * - a user who recorded check-ins can't be removed (deactivate instead)
  */
 export function userChangeError(
   path: string,
@@ -39,6 +44,10 @@ export function userChangeError(
     (newRole !== undefined && newRole !== "ADMIN");
   if (isActiveAdmin && removesAdmin && activeAdmins <= 1) {
     return "Can't demote, deactivate or remove the last active admin";
+  }
+  // Attendance rows point at who recorded them; removing that user would orphan the log.
+  if (path === "/admin/remove-user" && (target?.recordedCheckIns ?? 0) > 0) {
+    return "This user has recorded check-ins. Deactivate them instead.";
   }
   return null;
 }

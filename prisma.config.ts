@@ -9,7 +9,9 @@ export default defineConfig({
     path: "prisma/migrations",
     seed: "tsx prisma/seed.mts",
   },
+  // Migrations need a session connection (Supabase session pooler, port 5432).
+  // The app itself uses DATABASE_URL, which on Vercel is the transaction pooler (port 6543).
   datasource: {
-    url: process.env["DATABASE_URL"],
+    url: process.env["DIRECT_URL"] || process.env["DATABASE_URL"], // || so an empty DIRECT_URL="" falls back
   },
 });

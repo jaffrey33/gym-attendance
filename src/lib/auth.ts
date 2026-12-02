@@ -14,8 +14,21 @@ const GUARDED_PATHS = new Set([
   "/admin/remove-user",
 ]);
 
+// On Vercel, BETTER_AUTH_URL is left unset: each deployment (preview or production) uses its own URL.
+const vercelOrigins = [
+  process.env.VERCEL_URL,
+  process.env.VERCEL_BRANCH_URL,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL,
+]
+  .filter(Boolean)
+  .map((host) => `https://${host}`);
+
 export const auth = betterAuth({
   database: prismaAdapter(db, { provider: "postgresql" }),
+  baseURL: process.env.BETTER_AUTH_URL || vercelOrigins[0],
+  trustedOrigins: vercelOrigins,
+  // Counts live in Postgres so the limit holds across serverless instances (memory is per instance).
+  rateLimit: { storage: "database" },
   emailAndPassword: { enabled: true, disableSignUp: true },
   plugins: [
     admin({
@@ -32,10 +45,16 @@ export const auth = betterAuth({
       // shortcut: count-then-write isn't atomic; two admins demoting each other at the same instant could both pass. Fine for one gym's handful of admins.
       const [target, activeAdmins] = await Promise.all([
         userId
-          ? db.user.findUnique({
-              where: { id: userId },
-              select: { role: true, banned: true },
-            })
+          ? db.user
+              .findUnique({
+                where: { id: userId },
+                select: {
+                  role: true,
+                  banned: true,
+                  _count: { select: { recorded: true } },
+                },
+              })
+              .then((u) => u && { ...u, recordedCheckIns: u._count.recorded })
           : null,
         db.user.count({ where: { role: "ADMIN", NOT: { banned: true } } }),
       ]);
