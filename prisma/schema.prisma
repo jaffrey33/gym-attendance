@@ -27,6 +27,27 @@ enum MembershipStatus {
   CANCELLED
 }
 
+enum CheckInMethod {
+  QR
+  MANUAL
+}
+
+enum CheckInResult {
+  GRANTED
+  DENIED
+}
+
+enum DenyReason {
+  NOT_FOUND
+  BANNED
+  NO_MEMBERSHIP
+  NOT_STARTED
+  EXPIRED
+  FROZEN
+  NO_VISITS_LEFT
+  ALREADY_CHECKED_IN
+}
+
 model Plan {
   id           String       @id @default(cuid())
   name         String
@@ -53,8 +74,27 @@ model Member {
   createdAt   DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
   memberships Membership[]
+  attendance  Attendance[]
 
   @@index([lastName, firstName])
+}
+
+// Every check-in attempt, granted or denied. Rules live in src/lib/checkin.ts.
+model Attendance {
+  id           String        @id @default(cuid())
+  memberId     String? // null when the scanned code matched no member
+  scannedCode  String?
+  checkInAt    DateTime      @default(now()) @db.Timestamptz(3)
+  checkOutAt   DateTime?     @db.Timestamptz(3)
+  method       CheckInMethod
+  result       CheckInResult
+  denyReason   DenyReason?
+  recordedById String
+  member       Member?       @relation(fields: [memberId], references: [id])
+  recordedBy   User          @relation(fields: [recordedById], references: [id])
+
+  @@index([memberId, checkInAt])
+  @@index([checkInAt])
 }
 
 // Dates are midnights in GYM_TIMEZONE; endDate is exclusive. Rules live in src/lib/memberships.ts.
@@ -78,19 +118,20 @@ model Membership {
 }
 
 model User {
-  id            String    @id
+  id            String       @id
   name          String
   email         String
-  emailVerified Boolean   @default(false)
+  emailVerified Boolean      @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
   role          String?
-  banned        Boolean?  @default(false)
+  banned        Boolean?     @default(false)
   banReason     String?
   banExpires    DateTime?
   sessions      Session[]
   accounts      Account[]
+  recorded      Attendance[]
 
   @@unique([email])
   @@map("user")

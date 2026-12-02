@@ -4,6 +4,17 @@
 export const GYM_TZ = process.env.GYM_TIMEZONE ?? "Asia/Manila";
 export const MAX_FREEZE_DAYS = 365;
 
+export const formatDay = (date: Date) =>
+  date.toLocaleDateString("en-PH", {
+    timeZone: GYM_TZ,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+/** The last day a membership covers (its endDate is the midnight after). */
+export const formatLastDay = (end: Date) =>
+  formatDay(new Date(end.getTime() - 1));
+
 const dayFormat = (tz: string) =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,

@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/members", label: "Members" },
   { href: "/plans", label: "Plans" },
+  { href: "/kiosk", label: "Kiosk" },
 ];
 
 export function NavLinks({ isAdmin }: { isAdmin: boolean }) {

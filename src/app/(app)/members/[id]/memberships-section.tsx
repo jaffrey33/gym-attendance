@@ -10,6 +10,8 @@ import {
 import { db } from "@/lib/db";
 import {
   daysBetween,
+  formatDay,
+  formatLastDay,
   GYM_TZ,
   isOpen,
   type MembershipState,
@@ -26,14 +28,6 @@ const STATE_STYLE: Record<MembershipState, { label: string; color: string }> = {
   CANCELLED: { label: "Cancelled", color: "bg-muted text-muted-foreground" },
 };
 
-const fmt = new Intl.DateTimeFormat("en-PH", {
-  timeZone: GYM_TZ,
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-// endDate is the midnight after the last day.
-const lastDay = (end: Date) => fmt.format(new Date(end.getTime() - 1));
 const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 
 function StateBadge({ state }: { state: MembershipState }) {
@@ -111,7 +105,7 @@ export async function MembershipsSection({
             <StateBadge state={shown.state} />
           </div>
           <p>
-            {fmt.format(shown.startDate)} to {lastDay(shown.endDate)}
+            {formatDay(shown.startDate)} to {formatLastDay(shown.endDate)}
           </p>
           <p className="text-muted-foreground">
             {shown.state === "UPCOMING"
@@ -122,14 +116,15 @@ export async function MembershipsSection({
           </p>
           {shown.state === "FROZEN" && shown.frozenUntil && (
             <p>
-              Frozen until {fmt.format(shown.frozenUntil)}. The end date has
+              Frozen until {formatDay(shown.frozenUntil)}. The end date has
               moved to cover the freeze.
             </p>
           )}
           {current && upcoming && (
             <p className="mt-2 border-t pt-3 text-muted-foreground">
               Renewal waiting: {upcoming.plan.name} from{" "}
-              {fmt.format(upcoming.startDate)} to {lastDay(upcoming.endDate)}
+              {formatDay(upcoming.startDate)} to{" "}
+              {formatLastDay(upcoming.endDate)}
             </p>
           )}
         </div>
@@ -138,7 +133,7 @@ export async function MembershipsSection({
           {memberBanned
             ? "Banned members can't get a membership."
             : latest
-              ? `No current membership. The last one ended on ${lastDay(latest.endDate)}.`
+              ? `No current membership. The last one ended on ${formatLastDay(latest.endDate)}.`
               : canEdit
                 ? "No membership yet. Assign one to let this member check in."
                 : "No membership yet."}
@@ -159,8 +154,8 @@ export async function MembershipsSection({
             {rows.map((m) => (
               <TableRow key={m.id}>
                 <TableCell>{m.plan.name}</TableCell>
-                <TableCell>{fmt.format(m.startDate)}</TableCell>
-                <TableCell>{lastDay(m.endDate)}</TableCell>
+                <TableCell>{formatDay(m.startDate)}</TableCell>
+                <TableCell>{formatLastDay(m.endDate)}</TableCell>
                 <TableCell>
                   <StateBadge state={m.state} />
                 </TableCell>

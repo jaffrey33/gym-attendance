@@ -8,6 +8,7 @@ import { fullName } from "@/lib/members";
 import { signedPhotoUrl, storageConfigured } from "@/lib/storage";
 import { STATUS_STYLE, StatusBadge } from "../status-badge";
 import { PhotoUpload, PrintButton } from "./member-actions";
+import { CheckInsSection } from "./checkins-section";
 import { MembershipsSection } from "./memberships-section";
 
 export default async function MemberPage({
@@ -111,6 +112,10 @@ export default async function MemberPage({
           memberBanned={member.status === "BANNED"}
           canEdit={canEdit}
         />
+      </div>
+
+      <div className="print:hidden">
+        <CheckInsSection memberId={id} />
       </div>
 
       {canEdit && storageConfigured() && (

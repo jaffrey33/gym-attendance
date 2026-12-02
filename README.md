@@ -42,6 +42,18 @@ Generate `BETTER_AUTH_SECRET` with `node -e "console.log(require('crypto').rando
 
 First-time Playwright setup: `npx playwright install chromium`.
 
+## Kiosk
+
+Open `/kiosk` on the front-desk device while signed in as staff. It accepts:
+
+- a USB or handheld QR scanner (it types the code and presses Enter; the code field keeps focus)
+- a typed member code
+- the device camera ("Use camera"), or a name search ("Find by name")
+
+The camera fallback loads `public/zxing_reader.wasm`, which `npm install` copies from `zxing-wasm`.
+
+Run the kiosk in the browser's kiosk mode (for example `chrome --kiosk https://your-app/kiosk`) so members can't leave the page and reach the staff app.
+
 ## Scripts
 
 | Script                            | What it does                                                |

@@ -58,6 +58,18 @@ export const assignSchema = z.object({ planId, startDay: gymDay });
 export const renewSchema = z.object({ planId });
 export const freezeSchema = z.object({ until: gymDay });
 
+// A scanned or typed member code (QR), or a member picked from search (MANUAL).
+export const checkInSchema = z.union([
+  z.object({
+    code: z
+      .string()
+      .max(64)
+      .transform((c) => c.replace(/\s+/g, "").toUpperCase())
+      .pipe(z.string().min(1, "Scan or type a member code")),
+  }),
+  z.object({ memberId: z.string().min(1).max(64) }),
+]);
+
 export const memberSchema = z.object({
   firstName: z.string().trim().min(1, "Enter a first name").max(60),
   lastName: z.string().trim().min(1, "Enter a last name").max(60),
