@@ -233,11 +233,7 @@ All input is validated with zod and every route checks the role on the server. E
 | POST   | `/api/memberships/[id]/freeze`                                 | ADMIN, STAFF              | Freeze `{ until }`                                                                              |
 | POST   | `/api/memberships/[id]/unfreeze`                               | ADMIN, STAFF              | Unfreeze                                                                                        |
 | POST   | `/api/checkins`                                                | all                       | `{ code }` (QR) or `{ memberId }` (MANUAL) → result                                             |
-| GET    | `/api/attendance?from&to&result&memberId`                      | all                       | Log                                                                                             |
-| PATCH  | `/api/attendance/[id]`                                         | ADMIN, STAFF              | Set `checkOutAt`                                                                                |
-| GET    | `/api/dashboard`                                               | all                       | Dashboard numbers                                                                               |
-| GET    | `/api/reports/attendance?from&to&groupBy=day\|month`           | ADMIN, STAFF              | Report data                                                                                     |
-| GET    | `/api/reports/peak-hours?from&to`                              | ADMIN, STAFF              | Per-hour counts                                                                                 |
+| PATCH  | `/api/attendance/[id]`                                         | ADMIN, STAFF              | Set `checkOutAt` (gym wall-clock time, after check-in, not in the future)                       |
 | GET    | `/api/reports/attendance.csv?from&to`                          | ADMIN, STAFF              | CSV export                                                                                      |
 
 ## Phases
@@ -248,5 +244,5 @@ All input is validated with zod and every route checks the role on the server. E
 3. Plans and members: CRUD, photo upload, QR code. Pages read the database directly, so there are no `GET /api/members/[id]` or `GET /api/plans` routes; add them when the kiosk needs them.
 4. Memberships: assign, renew, freeze/unfreeze. Every write locks the member row (`SELECT … FOR UPDATE`) so two desks can't both pass a rule check. No cancel action yet.
 5. Check-in: `evaluateCheckIn` with tests, `/api/checkins`, kiosk UI. The kiosk reads codes from a USB or handheld scanner (keyboard input), typing, or the camera (`barcode-detector`: the browser's reader where there is one, else ZXing WebAssembly copied to `public/` on install). The attendance log page and setting `checkOutAt` move to Phase 6.
-6. Dashboard and reports: including CSV export
-7. E2E hardening and deploy: Playwright flows, Neon, Vercel
+6. Dashboard, attendance log (with check-out) and reports, including CSV export. Pages read the database directly, so the read-only `GET /api/dashboard`, `/api/attendance` and `/api/reports/{attendance,peak-hours}` routes were dropped; only check-out and the CSV export are routes. Report grouping runs in Postgres with `AT TIME ZONE` GYM_TIMEZONE. The CSV has one row per granted check-in in the range.
+7. E2E hardening and deploy: Playwright flows, Supabase, Vercel
