@@ -3,18 +3,20 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+// Roles here only hide links; every page and route checks the role on the server.
 const LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/members", label: "Members" },
   { href: "/plans", label: "Plans" },
+  { href: "/attendance", label: "Attendance" },
+  { href: "/reports", label: "Reports", roles: ["ADMIN", "STAFF"] },
   { href: "/kiosk", label: "Kiosk" },
+  { href: "/admin/users", label: "Users", roles: ["ADMIN"] },
 ];
 
-export function NavLinks({ isAdmin }: { isAdmin: boolean }) {
+export function NavLinks({ role }: { role: string }) {
   const pathname = usePathname();
-  const links = isAdmin
-    ? [...LINKS, { href: "/admin/users", label: "Users" }]
-    : LINKS;
+  const links = LINKS.filter((l) => !l.roles || l.roles.includes(role));
   return (
     <nav aria-label="Main" className="flex gap-1 self-stretch">
       {links.map(({ href, label }) => {

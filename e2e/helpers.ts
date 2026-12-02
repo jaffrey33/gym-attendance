@@ -1,4 +1,9 @@
-import { expect, type Browser, type Page } from "@playwright/test";
+import {
+  type APIRequestContext,
+  expect,
+  type Browser,
+  type Page,
+} from "@playwright/test";
 
 export const admin = {
   email: process.env.SEED_ADMIN_EMAIL!,
@@ -68,4 +73,55 @@ export async function pageAs(browser: Browser, role: "STAFF" | "TRAINER") {
   await page.goto("/");
   await expect(page.getByText(`(${role})`)).toBeVisible();
   return page;
+}
+
+/** Today in gym time, as YYYY-MM-DD. */
+export const gymToday = () =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: process.env.GYM_TIMEZONE ?? "Asia/Manila",
+  }).format(Date.now());
+
+async function created(res: ReturnType<APIRequestContext["post"]>) {
+  const r = await res;
+  expect(r.status(), await r.text()).toBe(201);
+  return (await r.json()) as {
+    id: string;
+    memberCode: string;
+    lastName: string;
+  };
+}
+
+/** A member with (optionally) a membership on a fresh plan starting today. */
+export async function memberWith(
+  request: APIRequestContext,
+  plan: {
+    type: "TIME" | "VISITS";
+    visitLimit: number | null;
+    durationDays?: number;
+  } | null,
+  admin: APIRequestContext,
+) {
+  const member = await created(
+    request.post("/api/members", {
+      data: { firstName: "Kai", lastName: `Scan${unique()}`, status: "ACTIVE" },
+    }),
+  );
+  if (plan) {
+    const p = await created(
+      admin.post("/api/plans", {
+        data: {
+          name: `E2E ${plan.type} ${unique()}`,
+          durationDays: 30,
+          priceCents: 0,
+          ...plan,
+        },
+      }),
+    );
+    await created(
+      request.post(`/api/members/${member.id}/memberships`, {
+        data: { planId: p.id, startDay: gymToday() },
+      }),
+    );
+  }
+  return member;
 }

@@ -11,6 +11,15 @@ export const formatDay = (date: Date) =>
     month: "short",
     year: "numeric",
   });
+export const formatDateTime = (date: Date) =>
+  date.toLocaleString("en-PH", {
+    timeZone: GYM_TZ,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 /** The last day a membership covers (its endDate is the midnight after). */
 export const formatLastDay = (end: Date) =>
   formatDay(new Date(end.getTime() - 1));
@@ -36,7 +45,11 @@ export const daysBetween = (from: string, to: string) =>
   Math.round((utcMidnight(to) - utcMidnight(from)) / 86_400_000);
 
 /** Midnight at the start of `day` in `tz`, as a UTC instant. Handles DST zones too. */
-export function dayStart(day: string, tz: string) {
+export const dayStart = (day: string, tz: string) =>
+  localToUtc(`${day}T00:00`, tz);
+
+/** A wall-clock time in `tz` ("YYYY-MM-DDTHH:mm", as a datetime-local input gives it) as a UTC instant. */
+export function localToUtc(local: string, tz: string) {
   const offset = (at: number) => {
     const p = Object.fromEntries(
       new Intl.DateTimeFormat("en-US", {
@@ -56,10 +69,14 @@ export function dayStart(day: string, tz: string) {
       Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - at
     );
   };
-  const guess = utcMidnight(day);
+  const guess = Date.parse(`${local}:00Z`);
   const first = guess - offset(guess);
   return new Date(guess - offset(first));
 }
+
+/** An instant as a wall-clock "YYYY-MM-DDTHH:mm" in `tz`, for a datetime-local input. */
+export const toLocalInput = (date: Date, tz: string) =>
+  `${toDay(date, tz)}T${date.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
 
 /** Moves an instant stored as a day's midnight by `n` gym days. */
 export const shiftDays = (date: Date, n: number, tz: string) =>

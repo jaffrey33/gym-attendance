@@ -58,6 +58,26 @@ export const assignSchema = z.object({ planId, startDay: gymDay });
 export const renewSchema = z.object({ planId });
 export const freezeSchema = z.object({ until: gymDay });
 
+export const MAX_REPORT_DAYS = 366;
+
+// Report and log filters: whole gym days, `to` inclusive.
+export const rangeSchema = z
+  .object({ from: gymDay, to: gymDay })
+  .refine((r) => r.from <= r.to, {
+    path: ["to"],
+    message: "The end date must be on or after the start date",
+  })
+  .refine(
+    (r) =>
+      (Date.parse(r.to) - Date.parse(r.from)) / 86_400_000 < MAX_REPORT_DAYS,
+    { path: ["to"], message: `Pick at most ${MAX_REPORT_DAYS} days` },
+  );
+
+// Gym-time wall clock from a datetime-local input.
+export const checkOutSchema = z.object({
+  checkOutAt: z.iso.datetime({ local: true, message: "Pick a time" }),
+});
+
 // A scanned or typed member code (QR), or a member picked from search (MANUAL).
 export const checkInSchema = z.union([
   z.object({

@@ -1,4 +1,3 @@
-import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableBody,
@@ -7,30 +6,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { DenyReason } from "@/lib/checkin";
 import { db } from "@/lib/db";
-import { GYM_TZ } from "@/lib/memberships";
-
-const REASON: Record<DenyReason, string> = {
-  NOT_FOUND: "Unknown code",
-  BANNED: "Banned",
-  NO_MEMBERSHIP: "No membership",
-  NOT_STARTED: "Not started yet",
-  EXPIRED: "Expired",
-  FROZEN: "Frozen",
-  NO_VISITS_LEFT: "No visits left",
-  ALREADY_CHECKED_IN: "Already checked in",
-};
-
-const when = (d: Date) =>
-  d.toLocaleString("en-PH", {
-    timeZone: GYM_TZ,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+import { formatDateTime } from "@/lib/memberships";
+import { AttendanceResult } from "../../attendance/attendance-result";
 
 export async function CheckInsSection({ memberId }: { memberId: string }) {
   const rows = await db.attendance.findMany({
@@ -60,17 +38,12 @@ export async function CheckInsSection({ memberId }: { memberId: string }) {
           <TableBody>
             {rows.map((a) => (
               <TableRow key={a.id}>
-                <TableCell>{when(a.checkInAt)}</TableCell>
+                <TableCell>{formatDateTime(a.checkInAt)}</TableCell>
                 <TableCell>
-                  {a.result === "GRANTED" ? (
-                    <Badge className="rounded-sm bg-plate-green text-white">
-                      Checked in
-                    </Badge>
-                  ) : (
-                    <span className="text-destructive">
-                      Denied: {REASON[a.denyReason!]}
-                    </span>
-                  )}
+                  <AttendanceResult
+                    result={a.result}
+                    denyReason={a.denyReason}
+                  />
                 </TableCell>
                 <TableCell>
                   {a.method === "QR" ? "Code" : "Name search"}

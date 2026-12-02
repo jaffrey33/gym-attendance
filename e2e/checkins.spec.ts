@@ -1,51 +1,5 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
-import { adminPage, pageAs, unique } from "./helpers";
-
-const today = () =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: process.env.GYM_TIMEZONE ?? "Asia/Manila",
-  }).format(Date.now());
-
-async function created(res: ReturnType<APIRequestContext["post"]>) {
-  const r = await res;
-  expect(r.status(), await r.text()).toBe(201);
-  return (await r.json()) as {
-    id: string;
-    memberCode: string;
-    lastName: string;
-  };
-}
-
-/** A member with (optionally) a membership on a fresh plan starting today. */
-async function memberWith(
-  request: APIRequestContext,
-  plan: { type: "TIME" | "VISITS"; visitLimit: number | null } | null,
-  admin: APIRequestContext,
-) {
-  const member = await created(
-    request.post("/api/members", {
-      data: { firstName: "Kai", lastName: `Scan${unique()}`, status: "ACTIVE" },
-    }),
-  );
-  if (plan) {
-    const p = await created(
-      admin.post("/api/plans", {
-        data: {
-          name: `E2E ${plan.type} ${unique()}`,
-          durationDays: 30,
-          priceCents: 0,
-          ...plan,
-        },
-      }),
-    );
-    await created(
-      request.post(`/api/members/${member.id}/memberships`, {
-        data: { planId: p.id, startDay: today() },
-      }),
-    );
-  }
-  return member;
-}
+import { expect, test } from "@playwright/test";
+import { adminPage, memberWith, pageAs } from "./helpers";
 
 test("kiosk checks a member in by code, then refuses a repeat", async ({
   browser,

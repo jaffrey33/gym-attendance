@@ -24,7 +24,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
         >
           Gym Attendance
         </Link>
-        <NavLinks isAdmin={user.role === "ADMIN"} />
+        <NavLinks role={user.role ?? ""} />
         <form
           role="search"
           action="/members"
